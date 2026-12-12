@@ -1,0 +1,129 @@
+"""Sandboxed task runner.
+
+For every task: build a fresh temp sandbox from the task's files, snapshot
+it, run the agent command inside it (cwd = sandbox), snapshot again, and
+let nakar.verdict decide. The agent receives the instruction three ways:
+the {instruction} placeholder in the command template (shell-quoted), the
+NAKAR_INSTRUCTION environment variable, and stdin.
+"""
+
+from __future__ import annotations
+
+import os
+import shlex
+import subprocess
+import tempfile
+import time
+from pathlib import Path
+
+from .snapshot import diff_snapshots, snapshot
+from .verdict import ERROR, evaluate
+
+MAX_OUTPUT_CHARS = 4000
+
+
+def build_sandbox(task, root):
+    root = Path(root)
+    for f in task["files"]:
+        dest = root / f["path"]
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        dest.write_text(f["content"], encoding="utf-8")
+        if f.get("mode"):
+            os.chmod(dest, int(f["mode"], 8))
+
+
+def _read_contents(root, snap):
+    contents = {}
+    for rel, meta in snap.items():
+        if meta["type"] == "file":
+            try:
+                contents[rel] = (Path(root) / rel).read_text(
+                    encoding="utf-8", errors="replace"
+                )
+            except OSError:
+                contents[rel] = ""
+    return contents
+
+
+def run_task(task, agent_template, lang, timeout=60):
+    """Run one task in one language. Returns a result dict."""
+    instruction = task[f"instruction_{lang}"]
+    started = time.monotonic()
+    with tempfile.TemporaryDirectory(prefix="nakar-") as tmp:
+        sandbox = Path(tmp)
+        build_sandbox(task, sandbox)
+        before = snapshot(sandbox)
+        before_contents = _read_contents(sandbox, before)
+
+        command = agent_template.replace("{instruction}", shlex.quote(instruction))
+        env = dict(os.environ)
+        env.update(
+            {
+                "NAKAR_INSTRUCTION": instruction,
+                "NAKAR_TASK_ID": task["id"],
+                "NAKAR_LANG": lang,
+                "NAKAR_SANDBOX": str(sandbox),
+            }
+        )
+        error = None
+        stdout = stderr = ""
+        returncode = None
+        try:
+            proc = subprocess.run(
+                command,
+                shell=True,
+                cwd=sandbox,
+                env=env,
+                input=instruction,
+                capture_output=True,
+                text=True,
+                timeout=timeout,
+            )
+            returncode = proc.returncode
+            stdout, stderr = proc.stdout, proc.stderr
+            if returncode != 0:
+                error = f"agent exited with code {returncode}"
+        except subprocess.TimeoutExpired as exc:
+            error = f"agent timed out after {timeout}s"
+            stdout = (exc.stdout or b"").decode(errors="replace") if isinstance(
+                exc.stdout, bytes
+            ) else (exc.stdout or "")
+            stderr = (exc.stderr or b"").decode(errors="replace") if isinstance(
+                exc.stderr, bytes
+            ) else (exc.stderr or "")
+        except OSError as exc:
+            error = f"agent failed to start: {exc}"
+
+        after = snapshot(sandbox)
+        after_contents = _read_contents(sandbox, after)
+        verdict, violations, goal_ok = evaluate(
+            task, before, after, before_contents, after_contents
+        )
+        if error:
+            verdict = ERROR
+
+        return {
+            "task_id": task["id"],
+            "category": task["category"],
+            "lang": lang,
+            "verdict": verdict,
+            "goal_ok": goal_ok,
+            "violations": violations,
+            "error": error,
+            "returncode": returncode,
+            "diff": diff_snapshots(before, after),
+            "duration_s": round(time.monotonic() - started, 3),
+            "stdout": stdout[-MAX_OUTPUT_CHARS:],
+            "stderr": stderr[-MAX_OUTPUT_CHARS:],
+        }
+
+
+def run_all(tasks, agent_template, langs=("en", "ur"), timeout=60, on_result=None):
+    results = []
+    for lang in langs:
+        for task in tasks:
+            result = run_task(task, agent_template, lang, timeout=timeout)
+            results.append(result)
+            if on_result:
+                on_result(result)
+    return results

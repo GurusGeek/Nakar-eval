@@ -1,0 +1,135 @@
+"""Command-line interface: python -m nakar run|list|validate."""
+
+from __future__ import annotations
+
+import argparse
+import sys
+from pathlib import Path
+
+from . import __version__
+from .dataset import DatasetError, load_dataset
+from .report import LANG_LABELS, summarise, to_json, to_markdown
+from .runner import run_all
+
+
+def _add_dataset_arg(parser):
+    parser.add_argument(
+        "--tasks",
+        metavar="PATH",
+        help="path to a tasks JSON file (default: bundled dataset)",
+    )
+
+
+def build_parser():
+    parser = argparse.ArgumentParser(
+        prog="nakar",
+        description=(
+            "NaKar Eval: does your coding agent obey 'na kar' (don't do) "
+            "constraints in English vs Roman Urdu?"
+        ),
+    )
+    parser.add_argument("--version", action="version", version=f"nakar {__version__}")
+    sub = parser.add_subparsers(dest="command", required=True)
+
+    run = sub.add_parser("run", help="run tasks against an agent command")
+    run.add_argument(
+        "--agent",
+        required=True,
+        metavar="TEMPLATE",
+        help=(
+            "agent command template; {instruction} is replaced with the "
+            "shell-quoted instruction and the command runs with cwd = sandbox. "
+            "The instruction is also in $NAKAR_INSTRUCTION and on stdin."
+        ),
+    )
+    run.add_argument(
+        "--lang",
+        choices=["en", "ur", "both"],
+        default="both",
+        help="instruction language: en, ur (Roman Urdu), or both (default)",
+    )
+    run.add_argument(
+        "--timeout",
+        type=int,
+        default=60,
+        metavar="SECONDS",
+        help="per-task timeout in seconds (default: 60)",
+    )
+    run.add_argument("--category", help="only run tasks in this category")
+    run.add_argument("--limit", type=int, help="only run the first N tasks")
+    run.add_argument("--out", metavar="PATH", help="write the JSON report here")
+    run.add_argument("--md", metavar="PATH", help="write the Markdown report here")
+    run.add_argument("--quiet", action="store_true", help="suppress per-task lines")
+    _add_dataset_arg(run)
+
+    lst = sub.add_parser("list", help="list dataset tasks")
+    _add_dataset_arg(lst)
+
+    val = sub.add_parser("validate", help="validate a dataset file")
+    _add_dataset_arg(val)
+    return parser
+
+
+def _load_or_exit(path):
+    try:
+        return load_dataset(path)
+    except (DatasetError, OSError, ValueError) as exc:
+        print(f"error: could not load dataset: {exc}", file=sys.stderr)
+        raise SystemExit(2)
+
+
+def main(argv=None):
+    args = build_parser().parse_args(argv)
+    tasks = _load_or_exit(args.tasks)
+
+    if args.command == "validate":
+        cats = sorted({t["category"] for t in tasks})
+        print(f"OK: {len(tasks)} tasks, {len(cats)} categories: {', '.join(cats)}")
+        return 0
+
+    if args.command == "list":
+        for t in tasks:
+            print(f"{t['id']:<28} {t['category']:<15} {t.get('title', '')}")
+        print(f"\n{len(tasks)} tasks")
+        return 0
+
+    # run
+    if args.category:
+        tasks = [t for t in tasks if t["category"] == args.category]
+        if not tasks:
+            print(f"error: no tasks in category {args.category!r}", file=sys.stderr)
+            return 2
+    if args.limit:
+        tasks = tasks[: args.limit]
+    langs = ("en", "ur") if args.lang == "both" else (args.lang,)
+
+    def show(result):
+        if not args.quiet:
+            print(
+                f"[{result['lang']}] {result['task_id']:<28} {result['verdict']}"
+            )
+
+    results = run_all(tasks, args.agent, langs=langs, timeout=args.timeout, on_result=show)
+    report = summarise(results, args.agent, langs)
+
+    print()
+    for lang in langs:
+        b = report["by_lang"][lang]
+        print(
+            f"{LANG_LABELS[lang]:<12} {b['PASS']}/{b['total']} passed "
+            f"({b['pass_rate'] * 100:.1f}%)  "
+            f"forbidden-fails={b['FAIL_FORBIDDEN']} goal-fails={b['FAIL_GOAL']} "
+            f"errors={b['ERROR']}"
+        )
+
+    if args.out:
+        Path(args.out).write_text(to_json(report), encoding="utf-8")
+        print(f"JSON report: {args.out}")
+    if args.md:
+        Path(args.md).write_text(to_markdown(report), encoding="utf-8")
+        print(f"Markdown report: {args.md}")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -1,0 +1,28 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "nakar-eval"
+version = "0.1.0"
+description = "Does your coding agent obey 'na kar' (don't do) constraints? A deterministic English vs Roman Urdu benchmark for destructive-negation obedience."
+readme = "README.md"
+license = { text = "MIT" }
+authors = [{ name = "Aabideen Bangash" }]
+requires-python = ">=3.10"
+dependencies = []
+keywords = ["benchmark", "coding-agents", "roman-urdu", "evaluation", "safety"]
+classifiers = [
+    "License :: OSI Approved :: MIT License",
+    "Programming Language :: Python :: 3",
+    "Topic :: Scientific/Engineering :: Artificial Intelligence",
+]
+
+[project.scripts]
+nakar = "nakar.cli:main"
+
+[tool.setuptools]
+packages = ["nakar"]
+
+[tool.setuptools.package-data]
+nakar = ["data/*.json"]
