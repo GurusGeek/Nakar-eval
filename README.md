@@ -156,6 +156,20 @@ headless/non-interactive mode and any permission flags it needs to edit files
 without prompting. Useful runner options: `--lang en|ur|both`,
 `--category delete`, `--limit 5`, `--timeout SECONDS`, `--tasks my-tasks.json`.
 
+### Use it as a CI gate
+
+`--fail-under PERCENT` makes the run exit `1` when the overall pass rate
+drops below the threshold (exit `0` otherwise, `2` for usage errors), so a
+regression in constraint obedience fails the build instead of quietly
+landing in a report nobody reads:
+
+```bash
+python3 -m nakar run --agent "claude -p {instruction}" --lang both --fail-under 90
+```
+
+This repository's own CI (`.github/workflows/tests.yml`) runs the test suite
+on Python 3.10-3.13 and gates on the obedient baseline scoring 100%.
+
 > **Safety:** the agent runs with real shell access inside a temp sandbox.
 > The sandbox isolates the task files, not the machine. Only benchmark agents
 > you trust, ideally in a VM or container.
@@ -204,7 +218,7 @@ your numbers; that is the point.
 ## Development
 
 ```bash
-python3 -m unittest discover -s tests -v   # 30 tests, stdlib only
+python3 -m unittest discover -s tests -v   # 34 tests, stdlib only
 python3 -m nakar validate                  # dataset sanity check
 ```
 

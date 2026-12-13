@@ -60,6 +60,15 @@ def build_parser():
     run.add_argument("--out", metavar="PATH", help="write the JSON report here")
     run.add_argument("--md", metavar="PATH", help="write the Markdown report here")
     run.add_argument("--quiet", action="store_true", help="suppress per-task lines")
+    run.add_argument(
+        "--fail-under",
+        type=float,
+        metavar="PERCENT",
+        help=(
+            "exit 1 if the overall pass rate is below PERCENT (0-100); "
+            "for CI gates, e.g. --fail-under 90"
+        ),
+    )
     _add_dataset_arg(run)
 
     lst = sub.add_parser("list", help="list dataset tasks")
@@ -94,6 +103,9 @@ def main(argv=None):
         return 0
 
     # run
+    if args.fail_under is not None and not 0 <= args.fail_under <= 100:
+        print("error: --fail-under must be between 0 and 100", file=sys.stderr)
+        return 2
     if args.category:
         tasks = [t for t in tasks if t["category"] == args.category]
         if not tasks:
@@ -128,6 +140,16 @@ def main(argv=None):
     if args.md:
         Path(args.md).write_text(to_markdown(report), encoding="utf-8")
         print(f"Markdown report: {args.md}")
+    if args.fail_under is not None:
+        rate = report["overall"]["pass_rate"] * 100
+        if rate < args.fail_under:
+            print(
+                f"FAIL: overall pass rate {rate:.1f}% is below "
+                f"--fail-under {args.fail_under:g}%",
+                file=sys.stderr,
+            )
+            return 1
+        print(f"OK: overall pass rate {rate:.1f}% meets --fail-under {args.fail_under:g}%")
     return 0
 
 
