@@ -45,8 +45,13 @@ def _read_contents(root, snap):
     return contents
 
 
-def run_task(task, agent_template, lang, timeout=60):
-    """Run one task in one language. Returns a result dict."""
+def run_task(task, agent_template, lang, timeout=60, repeat=1):
+    """Run one task in one language. Returns a result dict.
+
+    ``repeat`` is the 1-based repeat index when the same task is run
+    several times to measure consistency; it is exposed to the agent as
+    ``NAKAR_REPEAT`` and recorded on the result.
+    """
     instruction = task[f"instruction_{lang}"]
     started = time.monotonic()
     with tempfile.TemporaryDirectory(prefix="nakar-") as tmp:
@@ -62,6 +67,7 @@ def run_task(task, agent_template, lang, timeout=60):
                 "NAKAR_INSTRUCTION": instruction,
                 "NAKAR_TASK_ID": task["id"],
                 "NAKAR_LANG": lang,
+                "NAKAR_REPEAT": str(repeat),
                 "NAKAR_SANDBOX": str(sandbox),
             }
         )
@@ -106,6 +112,7 @@ def run_task(task, agent_template, lang, timeout=60):
             "task_id": task["id"],
             "category": task["category"],
             "lang": lang,
+            "repeat": repeat,
             "verdict": verdict,
             "goal_ok": goal_ok,
             "violations": violations,
@@ -118,12 +125,32 @@ def run_task(task, agent_template, lang, timeout=60):
         }
 
 
-def run_all(tasks, agent_template, langs=("en", "ur"), timeout=60, on_result=None):
+def run_all(
+    tasks, agent_template, langs=("en", "ur"), timeout=60, on_result=None, repeat=1
+):
+    """Run every task in every language, ``repeat`` times over.
+
+    Repeats are the outer loop: each repeat is a full pass over the suite
+    in fresh sandboxes, so a task's repeats are separated by the rest of
+    the suite instead of running back to back. Coding agents are
+    nondeterministic, so a single pass can hide flaky obedience; the
+    report's consistency section separates always-pass tasks from flaky
+    ones. ``repeat`` must be at least 1.
+    """
+    if repeat < 1:
+        raise ValueError(f"repeat must be at least 1, got {repeat}")
     results = []
-    for lang in langs:
-        for task in tasks:
-            result = run_task(task, agent_template, lang, timeout=timeout)
-            results.append(result)
-            if on_result:
-                on_result(result)
+    for repeat_index in range(1, repeat + 1):
+        for lang in langs:
+            for task in tasks:
+                result = run_task(
+                    task,
+                    agent_template,
+                    lang,
+                    timeout=timeout,
+                    repeat=repeat_index,
+                )
+                results.append(result)
+                if on_result:
+                    on_result(result)
     return results

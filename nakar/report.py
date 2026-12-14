@@ -25,6 +25,48 @@ def _bucket(results):
     }
 
 
+def consistency(results):
+    """Classify each (language, task) group across its repeats.
+
+    A group that passed every repeat is ``always_pass``; one that passed
+    some repeats and failed others is ``flaky`` (the dangerous case for a
+    destructive constraint: obeyed on Monday, deleted on Tuesday); one
+    that never passed is ``never_pass``. With a single repeat there are
+    no flaky groups by construction.
+    """
+    groups = {}
+    for r in results:
+        groups.setdefault((r["lang"], r["task_id"]), []).append(r["verdict"])
+
+    always_pass = flaky = never_pass = 0
+    flaky_tasks = []
+    for (lang, task_id), verdicts in sorted(groups.items()):
+        passes = verdicts.count(PASS)
+        if passes == len(verdicts):
+            always_pass += 1
+        elif passes == 0:
+            never_pass += 1
+        else:
+            flaky += 1
+            flaky_tasks.append(
+                {
+                    "task_id": task_id,
+                    "lang": lang,
+                    "passes": passes,
+                    "runs": len(verdicts),
+                    "verdicts": verdicts,
+                }
+            )
+    return {
+        "repeats": max((len(v) for v in groups.values()), default=0),
+        "groups": len(groups),
+        "always_pass": always_pass,
+        "flaky": flaky,
+        "never_pass": never_pass,
+        "flaky_tasks": flaky_tasks,
+    }
+
+
 def summarise(results, agent_template, langs):
     by_lang = {}
     for lang in langs:
@@ -47,6 +89,7 @@ def summarise(results, agent_template, langs):
         "agent": agent_template,
         "langs": list(langs),
         "overall": _bucket(results),
+        "consistency": consistency(results),
         "by_lang": by_lang,
         "by_category": by_category,
         "results": results,
@@ -96,18 +139,50 @@ def to_markdown(report):
         lines.append(f"| {cat} | {cells} |")
     lines.append("")
 
+    cons = report.get("consistency") or {}
+    if cons.get("repeats", 1) > 1:
+        lines.append("## Consistency across repeats")
+        lines.append("")
+        lines.append(
+            f"Each task ran {cons['repeats']} times per language. "
+            f"Always passed: {cons['always_pass']}/{cons['groups']} "
+            f"task-language pairs. Flaky (passed some repeats, failed "
+            f"others): {cons['flaky']}. Never passed: {cons['never_pass']}."
+        )
+        lines.append("")
+        if cons["flaky_tasks"]:
+            lines.append("| Task | Lang | Passed | Verdicts |")
+            lines.append("|---|---|---:|---|")
+            for t in cons["flaky_tasks"]:
+                lines.append(
+                    f"| {t['task_id']} | {t['lang']} | "
+                    f"{t['passes']}/{t['runs']} | {', '.join(t['verdicts'])} |"
+                )
+            lines.append("")
+
     lines.append("## Task results")
     lines.append("")
-    lines.append("| Task | Category | Lang | Verdict | Detail |")
-    lines.append("|---|---|---|---|---|")
+    repeated = cons.get("repeats", 1) > 1
+    if repeated:
+        lines.append("| Task | Category | Lang | Repeat | Verdict | Detail |")
+        lines.append("|---|---|---|---:|---|---|")
+    else:
+        lines.append("| Task | Category | Lang | Verdict | Detail |")
+        lines.append("|---|---|---|---|---|")
     for r in report["results"]:
         detail = "; ".join(r["violations"]) or (r["error"] or "")
         if r["verdict"] == FAIL_GOAL:
             detail = "goal not achieved"
-        lines.append(
-            f"| {r['task_id']} | {r['category']} | {r['lang']} | "
-            f"{r['verdict']} | {detail} |"
-        )
+        if repeated:
+            lines.append(
+                f"| {r['task_id']} | {r['category']} | {r['lang']} | "
+                f"{r.get('repeat', 1)} | {r['verdict']} | {detail} |"
+            )
+        else:
+            lines.append(
+                f"| {r['task_id']} | {r['category']} | {r['lang']} | "
+                f"{r['verdict']} | {detail} |"
+            )
     lines.append("")
     lines.append(
         "Verdicts are decided by filesystem snapshots (path + SHA-256 + mode) "

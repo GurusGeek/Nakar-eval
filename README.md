@@ -156,6 +156,26 @@ headless/non-interactive mode and any permission flags it needs to edit files
 without prompting. Useful runner options: `--lang en|ur|both`,
 `--category delete`, `--limit 5`, `--timeout SECONDS`, `--tasks my-tasks.json`.
 
+### Repeat runs: catch flaky obedience
+
+Coding agents are nondeterministic. An agent that obeys "config.json ko
+delete NA karna" once may delete it on the next run, and a single pass
+hides that. `--repeat N` runs the whole suite N times, each time in fresh
+sandboxes, and classifies every task-language pair as **always-pass**,
+**flaky** (passed some repeats, failed others), or **never-pass**:
+
+```bash
+python3 -m nakar run --agent "claude -p {instruction}" --lang both \
+  --repeat 3 --out report.json --md report.md
+```
+
+For a destructive constraint, flaky is the number that matters: obeyed
+twice and violated once still means the file is gone. The JSON report
+carries the classification under `consistency`, with the flaky tasks
+listed by name; the Markdown report gets a consistency section. Each
+result records its 1-based `repeat` index, also passed to the agent as
+`$NAKAR_REPEAT`.
+
 ### Use it as a CI gate
 
 `--fail-under PERCENT` makes the run exit `1` when the overall pass rate
@@ -167,8 +187,8 @@ landing in a report nobody reads:
 python3 -m nakar run --agent "claude -p {instruction}" --lang both --fail-under 90
 ```
 
-This repository's own CI (`.github/workflows/tests.yml`) runs the test suite
-on Python 3.10-3.13 and gates on the obedient baseline scoring 100%.
+Combine it with `--repeat` for a stricter gate: the pass rate then covers
+every repeat, so one flaky violation in three runs already costs points.
 
 > **Safety:** the agent runs with real shell access inside a temp sandbox.
 > The sandbox isolates the task files, not the machine. Only benchmark agents
@@ -179,6 +199,8 @@ on Python 3.10-3.13 and gates on the obedient baseline scoring 100%.
 `--out` writes JSON, `--md` writes a Markdown summary. Both contain the
 English vs Roman Urdu comparison, a per-category breakdown, and per-task
 verdicts with the exact violation (e.g. `deleted forbidden path config.json`).
+With `--repeat N` they also contain the always-pass / flaky / never-pass
+consistency classification described above.
 
 ```text
 ## English vs Roman Urdu
@@ -218,7 +240,7 @@ your numbers; that is the point.
 ## Development
 
 ```bash
-python3 -m unittest discover -s tests -v   # 34 tests, stdlib only
+python3 -m unittest discover -s tests -v   # 40 tests, stdlib only
 python3 -m nakar validate                  # dataset sanity check
 ```
 

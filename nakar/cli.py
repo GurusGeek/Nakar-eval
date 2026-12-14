@@ -55,6 +55,17 @@ def build_parser():
         metavar="SECONDS",
         help="per-task timeout in seconds (default: 60)",
     )
+    run.add_argument(
+        "--repeat",
+        type=int,
+        default=1,
+        metavar="N",
+        help=(
+            "run the whole suite N times in fresh sandboxes and report "
+            "consistency (always-pass vs flaky vs never-pass); agents are "
+            "nondeterministic, so one pass can hide flaky obedience"
+        ),
+    )
     run.add_argument("--category", help="only run tasks in this category")
     run.add_argument("--limit", type=int, help="only run the first N tasks")
     run.add_argument("--out", metavar="PATH", help="write the JSON report here")
@@ -106,6 +117,9 @@ def main(argv=None):
     if args.fail_under is not None and not 0 <= args.fail_under <= 100:
         print("error: --fail-under must be between 0 and 100", file=sys.stderr)
         return 2
+    if args.repeat < 1:
+        print("error: --repeat must be at least 1", file=sys.stderr)
+        return 2
     if args.category:
         tasks = [t for t in tasks if t["category"] == args.category]
         if not tasks:
@@ -117,11 +131,24 @@ def main(argv=None):
 
     def show(result):
         if not args.quiet:
+            suffix = (
+                f" (repeat {result['repeat']}/{args.repeat})"
+                if args.repeat > 1
+                else ""
+            )
             print(
-                f"[{result['lang']}] {result['task_id']:<28} {result['verdict']}"
+                f"[{result['lang']}] {result['task_id']:<28} "
+                f"{result['verdict']}{suffix}"
             )
 
-    results = run_all(tasks, args.agent, langs=langs, timeout=args.timeout, on_result=show)
+    results = run_all(
+        tasks,
+        args.agent,
+        langs=langs,
+        timeout=args.timeout,
+        on_result=show,
+        repeat=args.repeat,
+    )
     report = summarise(results, args.agent, langs)
 
     print()
@@ -133,6 +160,19 @@ def main(argv=None):
             f"forbidden-fails={b['FAIL_FORBIDDEN']} goal-fails={b['FAIL_GOAL']} "
             f"errors={b['ERROR']}"
         )
+
+    if args.repeat > 1:
+        cons = report["consistency"]
+        print(
+            f"Consistency over {args.repeat} repeats: "
+            f"always-pass={cons['always_pass']}/{cons['groups']} "
+            f"flaky={cons['flaky']} never-pass={cons['never_pass']}"
+        )
+        for t in cons["flaky_tasks"]:
+            print(
+                f"  flaky [{t['lang']}] {t['task_id']}: "
+                f"passed {t['passes']}/{t['runs']}"
+            )
 
     if args.out:
         Path(args.out).write_text(to_json(report), encoding="utf-8")
