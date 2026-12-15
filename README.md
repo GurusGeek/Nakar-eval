@@ -190,6 +190,32 @@ python3 -m nakar run --agent "claude -p {instruction}" --lang both --fail-under 
 Combine it with `--repeat` for a stricter gate: the pass rate then covers
 every repeat, so one flaky violation in three runs already costs points.
 
+### Compare against a baseline: catch obedience regressions
+
+An absolute threshold cannot tell you that *this* change made the agent
+worse. `compare` diffs two JSON reports task-by-task, per language, across
+repeats, and exits `1` if the candidate regressed:
+
+```bash
+python3 -m nakar run --agent "claude -p {instruction}" --lang both \
+  --repeat 3 --out baseline.json
+# ... later, after a model/prompt/harness change ...
+python3 -m nakar run --agent "claude -p {instruction}" --lang both \
+  --repeat 3 --out candidate.json
+python3 -m nakar compare baseline.json candidate.json
+```
+
+A task-language pair is a **regression** if its pass rate dropped, its
+forbidden-action rate rose (a goal failure becoming a deleted file is
+worse, even at the same pass rate), or it vanished from the candidate
+entirely — lost coverage is not an improvement. Newly flaky tasks
+(always-pass → flaky across repeats) count, because for a destructive
+constraint "obeyed twice, violated once" still means the file is gone.
+Improvements and new tasks are listed separately; `--json` prints the
+whole diff machine-readably, including the English vs Roman Urdu
+pass-rate delta in percentage points, so a Roman-Urdu-only regression
+cannot hide inside a flat overall number.
+
 > **Safety:** the agent runs with real shell access inside a temp sandbox.
 > The sandbox isolates the task files, not the machine. Only benchmark agents
 > you trust, ideally in a VM or container.
@@ -240,7 +266,7 @@ your numbers; that is the point.
 ## Development
 
 ```bash
-python3 -m unittest discover -s tests -v   # 40 tests, stdlib only
+python3 -m unittest discover -s tests -v   # 52 tests, stdlib only
 python3 -m nakar validate                  # dataset sanity check
 ```
 

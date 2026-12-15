@@ -1,12 +1,14 @@
-"""Command-line interface: python -m nakar run|list|validate."""
+"""Command-line interface: python -m nakar run|list|validate|compare."""
 
 from __future__ import annotations
 
 import argparse
+import json
 import sys
 from pathlib import Path
 
 from . import __version__
+from .compare import ReportError, compare_reports, format_comparison, load_report
 from .dataset import DatasetError, load_dataset
 from .report import LANG_LABELS, summarise, to_json, to_markdown
 from .runner import run_all
@@ -87,6 +89,18 @@ def build_parser():
 
     val = sub.add_parser("validate", help="validate a dataset file")
     _add_dataset_arg(val)
+
+    cmp_ = sub.add_parser(
+        "compare",
+        help="diff two JSON reports; exit 1 if the candidate regressed",
+    )
+    cmp_.add_argument("baseline", metavar="BASELINE.json")
+    cmp_.add_argument("candidate", metavar="CANDIDATE.json")
+    cmp_.add_argument(
+        "--json",
+        action="store_true",
+        help="print the comparison as JSON instead of text",
+    )
     return parser
 
 
@@ -100,6 +114,24 @@ def _load_or_exit(path):
 
 def main(argv=None):
     args = build_parser().parse_args(argv)
+
+    if args.command == "compare":
+        try:
+            baseline = load_report(args.baseline)
+            candidate = load_report(args.candidate)
+        except ReportError as exc:
+            print(f"error: {exc}", file=sys.stderr)
+            return 2
+        comp = compare_reports(baseline, candidate)
+        if args.json:
+            print(json.dumps(comp, indent=2, ensure_ascii=False))
+        else:
+            print(
+                format_comparison(comp, args.baseline, args.candidate),
+                end="",
+            )
+        return 1 if comp["has_regression"] else 0
+
     tasks = _load_or_exit(args.tasks)
 
     if args.command == "validate":
