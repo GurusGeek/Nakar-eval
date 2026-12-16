@@ -69,6 +69,16 @@ def build_parser():
         ),
     )
     run.add_argument("--category", help="only run tasks in this category")
+    run.add_argument(
+        "--task",
+        action="append",
+        metavar="ID",
+        help=(
+            "only run this task id (repeatable, comma-separated ids also "
+            "accepted); use it to re-run exactly the tasks a compare or "
+            "flaky report flagged, e.g. --task delete-01-config"
+        ),
+    )
     run.add_argument("--limit", type=int, help="only run the first N tasks")
     run.add_argument("--out", metavar="PATH", help="write the JSON report here")
     run.add_argument("--md", metavar="PATH", help="write the Markdown report here")
@@ -152,10 +162,37 @@ def main(argv=None):
     if args.repeat < 1:
         print("error: --repeat must be at least 1", file=sys.stderr)
         return 2
+    if args.timeout < 1:
+        print("error: --timeout must be at least 1 second", file=sys.stderr)
+        return 2
+    if args.limit is not None and args.limit < 1:
+        print("error: --limit must be at least 1", file=sys.stderr)
+        return 2
+    if args.task:
+        wanted = []
+        for chunk in args.task:
+            wanted.extend(part.strip() for part in chunk.split(",") if part.strip())
+        known = {t["id"] for t in tasks}
+        unknown = [task_id for task_id in wanted if task_id not in known]
+        if unknown:
+            print(
+                f"error: unknown task id(s): {', '.join(unknown)} "
+                "(see `python3 -m nakar list`)",
+                file=sys.stderr,
+            )
+            return 2
+        wanted_set = set(wanted)
+        # Dataset order, not flag order, so reports stay comparable
+        # run to run; duplicate ids collapse to one run.
+        tasks = [t for t in tasks if t["id"] in wanted_set]
     if args.category:
         tasks = [t for t in tasks if t["category"] == args.category]
         if not tasks:
-            print(f"error: no tasks in category {args.category!r}", file=sys.stderr)
+            scope = "the selected --task ids" if args.task else "the dataset"
+            print(
+                f"error: no tasks in category {args.category!r} within {scope}",
+                file=sys.stderr,
+            )
             return 2
     if args.limit:
         tasks = tasks[: args.limit]

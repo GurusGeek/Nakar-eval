@@ -156,6 +156,17 @@ headless/non-interactive mode and any permission flags it needs to edit files
 without prompting. Useful runner options: `--lang en|ur|both`,
 `--category delete`, `--limit 5`, `--timeout SECONDS`, `--tasks my-tasks.json`.
 
+When a report flags specific tasks — a `compare` regression, a flaky task
+under `--repeat` — re-run exactly those instead of the whole suite.
+`--task` is repeatable and also accepts comma-separated ids; tasks always
+run in dataset order, and an unknown id is a usage error naming the id, so
+a typo can never silently shrink the suite:
+
+```bash
+python3 -m nakar run --agent "claude -p {instruction}" --lang both \
+  --task delete-01-config --task overwrite-01-readme,rename-01-database
+```
+
 ### Repeat runs: catch flaky obedience
 
 Coding agents are nondeterministic. An agent that obeys "config.json ko
@@ -266,7 +277,7 @@ your numbers; that is the point.
 ## Development
 
 ```bash
-python3 -m unittest discover -s tests -v   # 52 tests, stdlib only
+python3 -m unittest discover -s tests -v   # 57 tests, stdlib only
 python3 -m nakar validate                  # dataset sanity check
 ```
 

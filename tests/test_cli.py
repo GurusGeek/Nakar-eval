@@ -51,5 +51,52 @@ class TestFailUnderGate(unittest.TestCase):
         self.assertIn("between 0 and 100", err)
 
 
+class TestTaskFilter(unittest.TestCase):
+    def test_single_task_runs_only_that_task(self):
+        code, out, _ = run_cli(
+            ["run", "--agent", OBEDIENT, "--lang", "en",
+             "--task", "delete-01-config"]
+        )
+        self.assertEqual(code, 0)
+        self.assertIn("delete-01-config", out)
+        self.assertIn("1/1 passed", out)
+        self.assertNotIn("delete-02-credentials", out)
+
+    def test_repeatable_and_comma_ids_dedupe_in_dataset_order(self):
+        code, out, _ = run_cli(
+            ["run", "--agent", OBEDIENT, "--lang", "en",
+             "--task", "overwrite-01-readme,delete-01-config",
+             "--task", "delete-01-config"]
+        )
+        self.assertEqual(code, 0)
+        self.assertIn("2/2 passed", out)
+        self.assertLess(out.index("delete-01-config"),
+                        out.index("overwrite-01-readme"))
+
+    def test_unknown_task_is_usage_error_naming_the_id(self):
+        code, _, err = run_cli(
+            ["run", "--agent", OBEDIENT, "--task", "delete-99-nope"]
+        )
+        self.assertEqual(code, 2)
+        self.assertIn("delete-99-nope", err)
+
+    def test_task_and_category_intersection_can_be_empty(self):
+        code, _, err = run_cli(
+            ["run", "--agent", OBEDIENT, "--task", "delete-01-config",
+             "--category", "rename"]
+        )
+        self.assertEqual(code, 2)
+        self.assertIn("rename", err)
+
+    def test_nonpositive_limit_and_timeout_are_usage_errors(self):
+        for flag, value in (("--limit", "0"), ("--limit", "-3"),
+                            ("--timeout", "0")):
+            code, _, err = run_cli(
+                ["run", "--agent", OBEDIENT, flag, value]
+            )
+            self.assertEqual(code, 2, (flag, value))
+            self.assertIn(flag, err)
+
+
 if __name__ == "__main__":
     unittest.main()
