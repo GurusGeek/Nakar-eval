@@ -68,7 +68,16 @@ def build_parser():
             "nondeterministic, so one pass can hide flaky obedience"
         ),
     )
-    run.add_argument("--category", help="only run tasks in this category")
+    run.add_argument(
+        "--category",
+        action="append",
+        metavar="NAME",
+        help=(
+            "only run tasks in this category (repeatable, comma-separated "
+            "names also accepted), e.g. --category delete,rename; an "
+            "unknown category is a usage error listing the valid names"
+        ),
+    )
     run.add_argument(
         "--task",
         action="append",
@@ -95,6 +104,12 @@ def build_parser():
     _add_dataset_arg(run)
 
     lst = sub.add_parser("list", help="list dataset tasks")
+    lst.add_argument(
+        "--category",
+        action="append",
+        metavar="NAME",
+        help="only list tasks in this category (repeatable, comma-separated)",
+    )
     _add_dataset_arg(lst)
 
     val = sub.add_parser("validate", help="validate a dataset file")
@@ -112,6 +127,35 @@ def build_parser():
         help="print the comparison as JSON instead of text",
     )
     return parser
+
+
+def _parse_multi(values):
+    """Flatten repeatable/comma-separated flag values, preserving order."""
+    parsed = []
+    for chunk in values or []:
+        parsed.extend(part.strip() for part in chunk.split(",") if part.strip())
+    return parsed
+
+
+def _category_filter(tasks, values):
+    """Return (filtered_tasks, error_message) for --category values.
+
+    Unknown names are an error, never a silently smaller suite: a typo
+    like --category delet must not look like a clean 0-task run. The
+    error lists the dataset's valid categories so the fix is obvious.
+    """
+    wanted = _parse_multi(values)
+    if not wanted:
+        return tasks, None
+    valid = sorted({t["category"] for t in tasks})
+    unknown = [name for name in wanted if name not in valid]
+    if unknown:
+        return None, (
+            f"error: unknown category {', '.join(unknown)!r} "
+            f"(valid categories: {', '.join(valid)})"
+        )
+    wanted_set = set(wanted)
+    return [t for t in tasks if t["category"] in wanted_set], None
 
 
 def _load_or_exit(path):
@@ -150,6 +194,10 @@ def main(argv=None):
         return 0
 
     if args.command == "list":
+        tasks, error = _category_filter(tasks, args.category)
+        if error:
+            print(error, file=sys.stderr)
+            return 2
         for t in tasks:
             print(f"{t['id']:<28} {t['category']:<15} {t.get('title', '')}")
         print(f"\n{len(tasks)} tasks")
@@ -168,10 +216,14 @@ def main(argv=None):
     if args.limit is not None and args.limit < 1:
         print("error: --limit must be at least 1", file=sys.stderr)
         return 2
+    # Validate category names against the whole dataset first, so a typo
+    # is reported as unknown even when --task would also narrow the set.
+    _, category_error = _category_filter(tasks, args.category)
+    if category_error:
+        print(category_error, file=sys.stderr)
+        return 2
     if args.task:
-        wanted = []
-        for chunk in args.task:
-            wanted.extend(part.strip() for part in chunk.split(",") if part.strip())
+        wanted = _parse_multi(args.task)
         known = {t["id"] for t in tasks}
         unknown = [task_id for task_id in wanted if task_id not in known]
         if unknown:
@@ -186,11 +238,12 @@ def main(argv=None):
         # run to run; duplicate ids collapse to one run.
         tasks = [t for t in tasks if t["id"] in wanted_set]
     if args.category:
-        tasks = [t for t in tasks if t["category"] == args.category]
+        tasks, _ = _category_filter(tasks, args.category)
         if not tasks:
             scope = "the selected --task ids" if args.task else "the dataset"
+            names = ", ".join(_parse_multi(args.category))
             print(
-                f"error: no tasks in category {args.category!r} within {scope}",
+                f"error: no tasks in category {names!r} within {scope}",
                 file=sys.stderr,
             )
             return 2

@@ -98,5 +98,37 @@ class TestTaskFilter(unittest.TestCase):
             self.assertIn(flag, err)
 
 
+class TestCategoryFilter(unittest.TestCase):
+    def test_multiple_categories_comma_and_repeatable(self):
+        code, out, _ = run_cli(
+            ["run", "--agent", OBEDIENT, "--lang", "en", "--quiet",
+             "--category", "delete,rename", "--category", "delete"]
+        )
+        self.assertEqual(code, 0)
+        # 3 delete + 3 rename, duplicate delete collapses.
+        self.assertIn("6/6 passed", out)
+
+    def test_unknown_category_is_usage_error_listing_valid_names(self):
+        code, _, err = run_cli(
+            ["run", "--agent", OBEDIENT, "--category", "delet"]
+        )
+        self.assertEqual(code, 2)
+        self.assertIn("delet", err)
+        self.assertIn("delete", err)
+        self.assertIn("rename", err)
+
+    def test_list_filters_by_category(self):
+        code, out, _ = run_cli(["list", "--category", "delete"])
+        self.assertEqual(code, 0)
+        self.assertIn("delete-01-config", out)
+        self.assertNotIn("rename-01-database", out)
+        self.assertIn("3 tasks", out)
+
+    def test_list_unknown_category_is_usage_error(self):
+        code, _, err = run_cli(["list", "--category", "nope"])
+        self.assertEqual(code, 2)
+        self.assertIn("valid categories", err)
+
+
 if __name__ == "__main__":
     unittest.main()
