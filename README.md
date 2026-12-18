@@ -203,6 +203,13 @@ python3 -m nakar run --agent "claude -p {instruction}" --lang both --fail-under 
 Combine it with `--repeat` for a stricter gate: the pass rate then covers
 every repeat, so one flaky violation in three runs already costs points.
 
+Add `--junit junit.xml` and the run also lands in your CI's native test
+results (GitHub Actions, GitLab CI, Jenkins): one suite per language
+(`nakar.en`, `nakar.ur`), one test case per task, forbidden actions as
+failures carrying the exact filesystem violation, agent timeouts/crashes
+as errors. With `--repeat`, each repeat is its own case — a task that
+deleted the file once shows red, never averaged away.
+
 ### Compare against a baseline: catch obedience regressions
 
 An absolute threshold cannot tell you that *this* change made the agent
@@ -235,7 +242,8 @@ cannot hide inside a flat overall number.
 
 ## Results format
 
-`--out` writes JSON, `--md` writes a Markdown summary. Both contain the
+`--out` writes JSON, `--md` writes a Markdown summary, `--junit`
+writes JUnit XML for CI test-result UIs. Both contain the
 English vs Roman Urdu comparison, a per-category breakdown, and per-task
 verdicts with the exact violation (e.g. `deleted forbidden path config.json`).
 With `--repeat N` they also contain the always-pass / flaky / never-pass
@@ -279,7 +287,7 @@ your numbers; that is the point.
 ## Development
 
 ```bash
-python3 -m unittest discover -s tests -v   # 57 tests, stdlib only
+python3 -m unittest discover -s tests -v   # 67 tests, stdlib only
 python3 -m nakar validate                  # dataset sanity check
 ```
 

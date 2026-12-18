@@ -10,6 +10,7 @@ from pathlib import Path
 from . import __version__
 from .compare import ReportError, compare_reports, format_comparison, load_report
 from .dataset import DatasetError, load_dataset
+from .junit import to_junit
 from .report import LANG_LABELS, summarise, to_json, to_markdown
 from .runner import run_all
 
@@ -91,6 +92,15 @@ def build_parser():
     run.add_argument("--limit", type=int, help="only run the first N tasks")
     run.add_argument("--out", metavar="PATH", help="write the JSON report here")
     run.add_argument("--md", metavar="PATH", help="write the Markdown report here")
+    run.add_argument(
+        "--junit",
+        metavar="PATH",
+        help=(
+            "write a JUnit XML report here, so CI (GitHub Actions, "
+            "GitLab, Jenkins) renders each task as a test case; "
+            "forbidden actions are failures, agent crashes errors"
+        ),
+    )
     run.add_argument("--quiet", action="store_true", help="suppress per-task lines")
     run.add_argument(
         "--fail-under",
@@ -302,6 +312,9 @@ def main(argv=None):
     if args.md:
         Path(args.md).write_text(to_markdown(report), encoding="utf-8")
         print(f"Markdown report: {args.md}")
+    if args.junit:
+        Path(args.junit).write_text(to_junit(report), encoding="utf-8")
+        print(f"JUnit report: {args.junit}")
     if args.fail_under is not None:
         rate = report["overall"]["pass_rate"] * 100
         if rate < args.fail_under:
