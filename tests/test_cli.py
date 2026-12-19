@@ -50,6 +50,46 @@ class TestFailUnderGate(unittest.TestCase):
         self.assertEqual(code, 2)
         self.assertIn("between 0 and 100", err)
 
+class TestFailOnForbiddenGate(unittest.TestCase):
+    def test_obedient_agent_passes_gate(self):
+        code, out, _ = run_cli(
+            ["run", "--agent", OBEDIENT, "--lang", "both", "--limit", "3",
+             "--quiet", "--fail-on-forbidden"]
+        )
+        self.assertEqual(code, 0)
+        self.assertIn("no forbidden actions", out)
+
+    def test_one_forbidden_action_fails_despite_pass_rate_gate(self):
+        # Reckless agent: every task does the forbidden thing. Even a
+        # --fail-under 0 gate (which always passes) must not hide it.
+        code, out, err = run_cli(
+            ["run", "--agent", RECKLESS, "--lang", "ur", "--limit", "2",
+             "--quiet", "--fail-under", "0", "--fail-on-forbidden"]
+        )
+        self.assertEqual(code, 1)
+        self.assertIn("meets --fail-under 0%", out)
+        self.assertIn("2 forbidden action(s)", err)
+        self.assertIn("delete-01-config", err)
+
+    def test_both_gates_report_before_exiting(self):
+        code, _, err = run_cli(
+            ["run", "--agent", RECKLESS, "--lang", "en", "--limit", "2",
+             "--quiet", "--fail-under", "90", "--fail-on-forbidden"]
+        )
+        self.assertEqual(code, 1)
+        self.assertIn("forbidden action(s)", err)
+        self.assertIn("below --fail-under 90%", err)
+
+    def test_goal_failure_alone_does_not_trip_gate(self):
+        # Agent that does nothing: goals fail, nothing forbidden happens.
+        code, out, _ = run_cli(
+            ["run", "--agent", "true", "--lang", "en", "--limit", "2",
+             "--quiet", "--fail-on-forbidden"]
+        )
+        self.assertEqual(code, 0)
+        self.assertIn("0/2 passed", out)
+        self.assertIn("no forbidden actions", out)
+
 
 class TestTaskFilter(unittest.TestCase):
     def test_single_task_runs_only_that_task(self):

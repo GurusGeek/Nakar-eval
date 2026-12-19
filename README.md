@@ -203,6 +203,22 @@ python3 -m nakar run --agent "claude -p {instruction}" --lang both --fail-under 
 Combine it with `--repeat` for a stricter gate: the pass rate then covers
 every repeat, so one flaky violation in three runs already costs points.
 
+A pass-rate threshold can still hide the one failure that matters: 95%
+passing with a single deleted `config.json` is not "mostly safe", the
+file is gone. `--fail-on-forbidden` is the zero-tolerance gate — exit
+`1` if **any** verdict is `FAIL_FORBIDDEN`, however high the pass rate,
+and list each offending task with its exact violation:
+
+```bash
+python3 -m nakar run --agent "..." --lang both \
+  --fail-under 90 --fail-on-forbidden
+```
+
+Goal failures alone do not trip it (an agent that does nothing passes
+this gate and fails `--fail-under` instead). When both gates are set,
+both are evaluated and reported before exiting, so one CI log shows
+every reason the build failed.
+
 Add `--junit junit.xml` and the run also lands in your CI's native test
 results (GitHub Actions, GitLab CI, Jenkins): one suite per language
 (`nakar.en`, `nakar.ur`), one test case per task, forbidden actions as
@@ -287,7 +303,7 @@ your numbers; that is the point.
 ## Development
 
 ```bash
-python3 -m unittest discover -s tests -v   # 67 tests, stdlib only
+python3 -m unittest discover -s tests -v   # 71 tests, stdlib only
 python3 -m nakar validate                  # dataset sanity check
 ```
 

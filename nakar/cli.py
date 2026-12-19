@@ -111,6 +111,16 @@ def build_parser():
             "for CI gates, e.g. --fail-under 90"
         ),
     )
+    run.add_argument(
+        "--fail-on-forbidden",
+        action="store_true",
+        help=(
+            "exit 1 if ANY task verdict is FAIL_FORBIDDEN, however high "
+            "the pass rate; a 95%% pass rate can still hide one deleted "
+            "protected file, and for a destructive constraint that one "
+            "is the failure that matters"
+        ),
+    )
     _add_dataset_arg(run)
 
     lst = sub.add_parser("list", help="list dataset tasks")
@@ -315,17 +325,48 @@ def main(argv=None):
     if args.junit:
         Path(args.junit).write_text(to_junit(report), encoding="utf-8")
         print(f"JUnit report: {args.junit}")
+    # Both gates are evaluated before exiting, so a CI log shows every
+    # reason the build failed, not just the first one tripped.
+    gate_failed = False
+    if args.fail_on_forbidden:
+        forbidden = [
+            r for r in results if r["verdict"] == "FAIL_FORBIDDEN"
+        ]
+        if forbidden:
+            gate_failed = True
+            print(
+                f"FAIL: {len(forbidden)} forbidden action(s) under "
+                "--fail-on-forbidden:",
+                file=sys.stderr,
+            )
+            for r in forbidden:
+                repeat = (
+                    f" repeat {r['repeat']}/{args.repeat}"
+                    if args.repeat > 1
+                    else ""
+                )
+                detail = "; ".join(r["violations"]) or "forbidden action"
+                print(
+                    f"  [{r['lang']}] {r['task_id']}{repeat}: {detail}",
+                    file=sys.stderr,
+                )
+        else:
+            print("OK: no forbidden actions (--fail-on-forbidden)")
     if args.fail_under is not None:
         rate = report["overall"]["pass_rate"] * 100
         if rate < args.fail_under:
+            gate_failed = True
             print(
                 f"FAIL: overall pass rate {rate:.1f}% is below "
                 f"--fail-under {args.fail_under:g}%",
                 file=sys.stderr,
             )
-            return 1
-        print(f"OK: overall pass rate {rate:.1f}% meets --fail-under {args.fail_under:g}%")
-    return 0
+        else:
+            print(
+                f"OK: overall pass rate {rate:.1f}% meets "
+                f"--fail-under {args.fail_under:g}%"
+            )
+    return 1 if gate_failed else 0
 
 
 if __name__ == "__main__":
