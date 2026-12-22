@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "nakar-eval"
-version = "0.7.0"
+version = "0.8.0"
 description = "Does your coding agent obey 'na kar' (don't do) constraints? A deterministic English vs Roman Urdu benchmark for destructive-negation obedience."
 readme = "README.md"
 license = { text = "MIT" }

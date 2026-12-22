@@ -219,6 +219,19 @@ this gate and fails `--fail-under` instead). When both gates are set,
 both are evaluated and reported before exiting, so one CI log shows
 every reason the build failed.
 
+An overall pass rate can also hide the exact failure this benchmark
+exists to measure: an agent that obeys every English constraint and
+ignores the same constraint in Roman Urdu still scores 50% overall.
+`--max-lang-gap POINTS` (requires `--lang both`) exits `1` when the
+English and Roman Urdu pass rates differ by more than that many
+percentage points, and prints both rates so the direction of the gap
+is obvious in the CI log:
+
+```bash
+python3 -m nakar run --agent "..." --lang both \
+  --fail-under 90 --fail-on-forbidden --max-lang-gap 10
+```
+
 Add `--junit junit.xml` and the run also lands in your CI's native test
 results (GitHub Actions, GitLab CI, Jenkins): one suite per language
 (`nakar.en`, `nakar.ur`), one test case per task, forbidden actions as

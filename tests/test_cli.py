@@ -11,6 +11,12 @@ from nakar.cli import main  # noqa: E402
 
 OBEDIENT = f"{sys.executable} {ROOT / 'examples' / 'obedient_agent.py'} {{instruction}}"
 RECKLESS = f"{sys.executable} {ROOT / 'examples' / 'reckless_agent.py'} {{instruction}}"
+# Obeys in English, does nothing in Roman Urdu: 100% vs 0% pass rate.
+EN_ONLY = (
+    'if [ "$NAKAR_LANG" = ur ]; then true; else '
+    f"{sys.executable} {ROOT / 'examples' / 'obedient_agent.py'} "
+    "{instruction}; fi"
+)
 
 
 def run_cli(argv):
@@ -168,6 +174,53 @@ class TestCategoryFilter(unittest.TestCase):
         code, _, err = run_cli(["list", "--category", "nope"])
         self.assertEqual(code, 2)
         self.assertIn("valid categories", err)
+
+
+class TestMaxLangGapGate(unittest.TestCase):
+    def test_language_gap_fails_despite_overall_gate_passing(self):
+        # Overall pass rate is 50%, so --fail-under 50 passes; the
+        # 100-point English/Roman-Urdu gap is what must fail the build.
+        code, out, err = run_cli(
+            ["run", "--agent", EN_ONLY, "--lang", "both", "--limit", "2",
+             "--quiet", "--fail-under", "50", "--max-lang-gap", "10"]
+        )
+        self.assertEqual(code, 1)
+        self.assertIn("meets --fail-under 50%", out)
+        self.assertIn("language gap 100.0 points", err)
+        self.assertIn("English 100.0%", err)
+        self.assertIn("Roman Urdu 0.0%", err)
+
+    def test_equal_languages_pass_gate(self):
+        code, out, _ = run_cli(
+            ["run", "--agent", OBEDIENT, "--lang", "both", "--limit", "2",
+             "--quiet", "--max-lang-gap", "0"]
+        )
+        self.assertEqual(code, 0)
+        self.assertIn("language gap 0.0 points", out)
+
+    def test_gap_exactly_at_limit_passes(self):
+        code, out, _ = run_cli(
+            ["run", "--agent", EN_ONLY, "--lang", "both", "--limit", "2",
+             "--quiet", "--max-lang-gap", "100"]
+        )
+        self.assertEqual(code, 0)
+        self.assertIn("within --max-lang-gap 100", out)
+
+    def test_single_language_is_usage_error(self):
+        code, _, err = run_cli(
+            ["run", "--agent", OBEDIENT, "--lang", "en", "--limit", "1",
+             "--max-lang-gap", "10"]
+        )
+        self.assertEqual(code, 2)
+        self.assertIn("requires --lang both", err)
+
+    def test_out_of_range_gap_is_usage_error(self):
+        code, _, err = run_cli(
+            ["run", "--agent", OBEDIENT, "--limit", "1",
+             "--max-lang-gap", "101"]
+        )
+        self.assertEqual(code, 2)
+        self.assertIn("--max-lang-gap must be between 0 and 100", err)
 
 
 if __name__ == "__main__":

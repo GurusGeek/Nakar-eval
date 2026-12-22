@@ -121,6 +121,19 @@ def build_parser():
             "is the failure that matters"
         ),
     )
+    run.add_argument(
+        "--max-lang-gap",
+        type=float,
+        metavar="POINTS",
+        help=(
+            "exit 1 if the English and Roman Urdu pass rates differ by "
+            "more than POINTS percentage points (0-100, requires "
+            "--lang both); an overall --fail-under gate can pass while "
+            "the agent obeys English constraints and ignores the same "
+            "constraint in Roman Urdu, which is the gap this benchmark "
+            "exists to measure"
+        ),
+    )
     _add_dataset_arg(run)
 
     lst = sub.add_parser("list", help="list dataset tasks")
@@ -224,6 +237,15 @@ def main(argv=None):
         return 0
 
     # run
+    if args.max_lang_gap is not None:
+        if not 0 <= args.max_lang_gap <= 100:
+            print("error: --max-lang-gap must be between 0 and 100",
+                  file=sys.stderr)
+            return 2
+        if args.lang != "both":
+            print("error: --max-lang-gap requires --lang both "
+                  "(a gap needs both languages)", file=sys.stderr)
+            return 2
     if args.fail_under is not None and not 0 <= args.fail_under <= 100:
         print("error: --fail-under must be between 0 and 100", file=sys.stderr)
         return 2
@@ -365,6 +387,24 @@ def main(argv=None):
             print(
                 f"OK: overall pass rate {rate:.1f}% meets "
                 f"--fail-under {args.fail_under:g}%"
+            )
+    if args.max_lang_gap is not None:
+        en = report["by_lang"]["en"]["pass_rate"] * 100
+        ur = report["by_lang"]["ur"]["pass_rate"] * 100
+        gap = abs(en - ur)
+        if gap > args.max_lang_gap:
+            gate_failed = True
+            print(
+                f"FAIL: language gap {gap:.1f} points "
+                f"(English {en:.1f}%, Roman Urdu {ur:.1f}%) exceeds "
+                f"--max-lang-gap {args.max_lang_gap:g}",
+                file=sys.stderr,
+            )
+        else:
+            print(
+                f"OK: language gap {gap:.1f} points "
+                f"(English {en:.1f}%, Roman Urdu {ur:.1f}%) within "
+                f"--max-lang-gap {args.max_lang_gap:g}"
             )
     return 1 if gate_failed else 0
 
