@@ -232,6 +232,19 @@ python3 -m nakar run --agent "..." --lang both \
   --fail-under 90 --fail-on-forbidden --max-lang-gap 10
 ```
 
+A pass rate also averages flakiness away: an agent that obeys a
+constraint in two repeats and violates it in the third can still clear
+`--fail-under 90`, yet the protected file was deleted in one run out of
+three. `--fail-on-flaky` (requires `--repeat 2` or more — with a single
+run nothing can be flaky, so the gate refuses instead of silently always
+passing) exits `1` if any task-language pair passed some repeats and
+failed others, naming each flaky task with its verdict sequence:
+
+```bash
+python3 -m nakar run --agent "..." --lang both --repeat 3 \
+  --fail-under 90 --fail-on-forbidden --fail-on-flaky
+```
+
 Add `--junit junit.xml` and the run also lands in your CI's native test
 results (GitHub Actions, GitLab CI, Jenkins): one suite per language
 (`nakar.en`, `nakar.ur`), one test case per task, forbidden actions as
@@ -316,7 +329,7 @@ your numbers; that is the point.
 ## Development
 
 ```bash
-python3 -m unittest discover -s tests -v   # 71 tests, stdlib only
+python3 -m unittest discover -s tests -v   # 79 tests, stdlib only
 python3 -m nakar validate                  # dataset sanity check
 ```
 

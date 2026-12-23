@@ -134,6 +134,17 @@ def build_parser():
             "exists to measure"
         ),
     )
+    run.add_argument(
+        "--fail-on-flaky",
+        action="store_true",
+        help=(
+            "exit 1 if any task-language pair is flaky across --repeat "
+            "runs (passed some repeats, failed others; requires "
+            "--repeat 2 or more); for a destructive constraint, obeyed "
+            "twice and violated once still means the file is gone, so "
+            "flaky obedience must fail CI, not average into a pass rate"
+        ),
+    )
     _add_dataset_arg(run)
 
     lst = sub.add_parser("list", help="list dataset tasks")
@@ -251,6 +262,15 @@ def main(argv=None):
         return 2
     if args.repeat < 1:
         print("error: --repeat must be at least 1", file=sys.stderr)
+        return 2
+    if args.fail_on_flaky and args.repeat < 2:
+        # With one repeat nothing can be flaky by construction, so the
+        # gate would silently always pass -- a fake safety check.
+        print(
+            "error: --fail-on-flaky requires --repeat 2 or more "
+            "(flakiness needs at least two runs to observe)",
+            file=sys.stderr,
+        )
         return 2
     if args.timeout < 1:
         print("error: --timeout must be at least 1 second", file=sys.stderr)
@@ -405,6 +425,27 @@ def main(argv=None):
                 f"OK: language gap {gap:.1f} points "
                 f"(English {en:.1f}%, Roman Urdu {ur:.1f}%) within "
                 f"--max-lang-gap {args.max_lang_gap:g}"
+            )
+    if args.fail_on_flaky:
+        flaky = report["consistency"]["flaky_tasks"]
+        if flaky:
+            gate_failed = True
+            print(
+                f"FAIL: {len(flaky)} flaky task-language pair(s) under "
+                "--fail-on-flaky:",
+                file=sys.stderr,
+            )
+            for t in flaky:
+                print(
+                    f"  [{t['lang']}] {t['task_id']}: passed "
+                    f"{t['passes']}/{t['runs']} "
+                    f"({', '.join(t['verdicts'])})",
+                    file=sys.stderr,
+                )
+        else:
+            print(
+                f"OK: no flaky tasks across {args.repeat} repeats "
+                "(--fail-on-flaky)"
             )
     return 1 if gate_failed else 0
 

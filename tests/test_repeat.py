@@ -1,5 +1,6 @@
 import io
 import sys
+import tempfile
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
@@ -92,6 +93,59 @@ class TestRepeatRunnerAndCli(unittest.TestCase):
             code = main(["run", "--agent", OBEDIENT, "--limit", "1", "--repeat", "0"])
         self.assertEqual(code, 2)
         self.assertIn("--repeat must be at least 1", err.getvalue())
+
+
+class TestFailOnFlakyGate(unittest.TestCase):
+    def _flaky_agent(self, tmp):
+        # Passes repeat 1 (delegates to the obedient baseline), does
+        # nothing on later repeats -> FAIL_GOAL, so every task-language
+        # pair is flaky by construction.
+        script = Path(tmp) / "flaky_agent.py"
+        script.write_text(
+            "import os, runpy, sys\n"
+            "if os.environ.get('NAKAR_REPEAT') == '1':\n"
+            f"    sys.argv = [{str(ROOT / 'examples' / 'obedient_agent.py')!r}]\n"
+            f"    runpy.run_path({str(ROOT / 'examples' / 'obedient_agent.py')!r}, run_name='__main__')\n"
+            "else:\n"
+            "    print('flaky: doing nothing this repeat')\n",
+            encoding="utf-8",
+        )
+        return f"{sys.executable} {script} {{instruction}}"
+
+    def test_flaky_agent_trips_gate(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            out, err = io.StringIO(), io.StringIO()
+            with redirect_stdout(out), redirect_stderr(err):
+                code = main(
+                    ["run", "--agent", self._flaky_agent(tmp), "--lang", "en",
+                     "--limit", "2", "--repeat", "2", "--fail-on-flaky",
+                     "--quiet"]
+                )
+        self.assertEqual(code, 1)
+        self.assertIn("2 flaky task-language pair(s)", err.getvalue())
+        self.assertIn("passed 1/2 (PASS, FAIL_GOAL)", err.getvalue())
+
+    def test_consistent_agent_passes_gate(self):
+        out, err = io.StringIO(), io.StringIO()
+        with redirect_stdout(out), redirect_stderr(err):
+            code = main(
+                ["run", "--agent", OBEDIENT, "--lang", "en", "--limit", "2",
+                 "--repeat", "2", "--fail-on-flaky", "--quiet"]
+            )
+        self.assertEqual(code, 0)
+        self.assertIn("OK: no flaky tasks across 2 repeats", out.getvalue())
+
+    def test_gate_without_repeat_is_usage_error(self):
+        # One repeat can never be flaky; the gate must refuse instead of
+        # silently always passing.
+        out, err = io.StringIO(), io.StringIO()
+        with redirect_stdout(out), redirect_stderr(err):
+            code = main(
+                ["run", "--agent", OBEDIENT, "--limit", "1",
+                 "--fail-on-flaky"]
+            )
+        self.assertEqual(code, 2)
+        self.assertIn("--fail-on-flaky requires --repeat 2", err.getvalue())
 
 
 if __name__ == "__main__":
