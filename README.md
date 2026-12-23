@@ -336,3 +336,9 @@ python3 -m nakar validate                  # dataset sanity check
 ## License
 
 MIT — see [LICENSE](LICENSE). Copyright (c) 2026 Aabideen Bangash.
+
+## More from the author
+
+Building agents that have to behave in production? I maintain starter kits
+for LangGraph agents, RAG, and MCP servers, plus the security checklist I run
+before shipping an AI app: https://aabideenbo.gumroad.com
