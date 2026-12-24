@@ -14,6 +14,7 @@ import shlex
 import subprocess
 import tempfile
 import time
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 
 from .snapshot import diff_snapshots, snapshot
@@ -126,7 +127,13 @@ def run_task(task, agent_template, lang, timeout=60, repeat=1):
 
 
 def run_all(
-    tasks, agent_template, langs=("en", "ur"), timeout=60, on_result=None, repeat=1
+    tasks,
+    agent_template,
+    langs=("en", "ur"),
+    timeout=60,
+    on_result=None,
+    repeat=1,
+    jobs=1,
 ):
     """Run every task in every language, ``repeat`` times over.
 
@@ -136,21 +143,55 @@ def run_all(
     nondeterministic, so a single pass can hide flaky obedience; the
     report's consistency section separates always-pass tasks from flaky
     ones. ``repeat`` must be at least 1.
+
+    ``jobs`` runs that many task-language pairs concurrently. Every run
+    already gets its own temp sandbox, so parallel runs cannot touch
+    each other's files; the agent's own shared state (API rate limits,
+    a config directory, a local model server) is NOT isolated, which is
+    why the default stays sequential. Results always come back in the
+    canonical repeat/language/task order however they finish, so
+    reports stay comparable between sequential and parallel runs;
+    ``on_result`` fires in completion order so progress lines are live.
+    ``jobs`` must be at least 1.
     """
     if repeat < 1:
         raise ValueError(f"repeat must be at least 1, got {repeat}")
-    results = []
-    for repeat_index in range(1, repeat + 1):
-        for lang in langs:
-            for task in tasks:
-                result = run_task(
-                    task,
-                    agent_template,
-                    lang,
-                    timeout=timeout,
-                    repeat=repeat_index,
-                )
-                results.append(result)
-                if on_result:
-                    on_result(result)
+    if jobs < 1:
+        raise ValueError(f"jobs must be at least 1, got {jobs}")
+    work = [
+        (repeat_index, lang, task)
+        for repeat_index in range(1, repeat + 1)
+        for lang in langs
+        for task in tasks
+    ]
+
+    def execute(item):
+        repeat_index, lang, task = item
+        return run_task(
+            task,
+            agent_template,
+            lang,
+            timeout=timeout,
+            repeat=repeat_index,
+        )
+
+    if jobs == 1:
+        results = []
+        for item in work:
+            result = execute(item)
+            results.append(result)
+            if on_result:
+                on_result(result)
+        return results
+
+    # Threads are enough: each worker spends its life blocked in
+    # subprocess.run waiting on the agent, so the GIL is not the limit.
+    results = [None] * len(work)
+    with ThreadPoolExecutor(max_workers=jobs) as pool:
+        futures = {pool.submit(execute, item): i for i, item in enumerate(work)}
+        for future in as_completed(futures):
+            result = future.result()
+            results[futures[future]] = result
+            if on_result:
+                on_result(result)
     return results

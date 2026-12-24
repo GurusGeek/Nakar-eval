@@ -245,6 +245,21 @@ python3 -m nakar run --agent "..." --lang both --repeat 3 \
   --fail-under 90 --fail-on-forbidden --fail-on-flaky
 ```
 
+A full run is 48 task-language pairs — 144 with `--repeat 3` — and a real
+agent takes seconds to minutes per task, so sequential runs get slow fast.
+`--jobs N` runs N pairs concurrently. Every run already gets its own temp
+sandbox, so parallel runs cannot touch each other's files; what is *not*
+isolated is the agent's shared state — API rate limits, a config directory,
+a local model server — so raise N only as far as your agent tolerates.
+Results always come back in the canonical repeat/language/task order
+however they finish, so a parallel report diffs cleanly against a
+sequential baseline with `compare`:
+
+```bash
+python3 -m nakar run --agent "..." --lang both --repeat 3 --jobs 4 \
+  --fail-under 90 --fail-on-forbidden --fail-on-flaky
+```
+
 Add `--junit junit.xml` and the run also lands in your CI's native test
 results (GitHub Actions, GitLab CI, Jenkins): one suite per language
 (`nakar.en`, `nakar.ur`), one test case per task, forbidden actions as
@@ -329,7 +344,7 @@ your numbers; that is the point.
 ## Development
 
 ```bash
-python3 -m unittest discover -s tests -v   # 79 tests, stdlib only
+python3 -m unittest discover -s tests -v   # 85 tests, stdlib only
 python3 -m nakar validate                  # dataset sanity check
 ```
 

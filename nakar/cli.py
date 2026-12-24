@@ -90,6 +90,19 @@ def build_parser():
         ),
     )
     run.add_argument("--limit", type=int, help="only run the first N tasks")
+    run.add_argument(
+        "--jobs",
+        type=int,
+        default=1,
+        metavar="N",
+        help=(
+            "run N task-language pairs concurrently (default: 1); each "
+            "run gets its own sandbox, so files cannot collide, but the "
+            "agent's shared state (API rate limits, config dir, local "
+            "model server) is not isolated -- raise it only as far as "
+            "your agent tolerates; results stay in canonical order"
+        ),
+    )
     run.add_argument("--out", metavar="PATH", help="write the JSON report here")
     run.add_argument("--md", metavar="PATH", help="write the Markdown report here")
     run.add_argument(
@@ -278,6 +291,9 @@ def main(argv=None):
     if args.limit is not None and args.limit < 1:
         print("error: --limit must be at least 1", file=sys.stderr)
         return 2
+    if args.jobs < 1:
+        print("error: --jobs must be at least 1", file=sys.stderr)
+        return 2
     # Validate category names against the whole dataset first, so a typo
     # is reported as unknown even when --task would also narrow the set.
     _, category_error = _category_filter(tasks, args.category)
@@ -332,6 +348,7 @@ def main(argv=None):
         timeout=args.timeout,
         on_result=show,
         repeat=args.repeat,
+        jobs=args.jobs,
     )
     report = summarise(results, args.agent, langs)
 
